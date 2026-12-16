@@ -1,0 +1,9 @@
+{
+  "name": "rdapp-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser test for the web client, run from `go test` in host/",
+  "dependencies": {
+    "puppeteer-core": "^24.0.0"
+  }
+}

@@ -1,49 +1,103 @@
 # Remote Desktop App
 
-Ứng dụng điều khiển máy tính Windows từ xa bằng điện thoại (iPhone, Android), không phụ thuộc Chrome Remote Desktop.
+Điều khiển máy tính Windows từ xa bằng điện thoại (Android, iPhone), qua mạng Wi‑Fi hoặc từ bất cứ đâu qua Internet. Không cần Chrome Remote Desktop, không cần VPS hay tên miền.
 
-## Kế hoạch
+**Tính năng**
+- Xem màn hình mượt, độ trễ thấp: H.264 nén bằng card đồ hoạ (NVIDIA, Intel, AMD, nếu không có thì dùng CPU), truyền trực tiếp giữa hai thiết bị bằng WebRTC.
+- Điều khiển chuột kiểu bàn di chuột (trackpad) hoặc chạm trực tiếp; cuộn hai ngón; phóng to bằng hai ngón.
+- Bàn phím điện thoại (gõ được tiếng Việt), thanh phím đặc biệt: Esc, Tab, Ctrl, Alt, Shift, Win, mũi tên, F1 đến F12, Copy, Paste, Alt+Tab...
+- Kết nối bằng **ID + mật khẩu** từ bất cứ đâu, hoặc bằng **địa chỉ IP** trong cùng mạng Wi‑Fi.
+- Tự chạy khi bật máy.
 
-1. **Bản chạy thử truyền màn hình trong mạng Wi‑Fi** (đang làm): phần mềm Windows quay màn hình và gửi video qua WebRTC, trang web test xem màn hình và đo độ trễ.
-2. Điều khiển chuột, bàn phím từ điện thoại.
-3. App Flutter cho iPhone và Android.
-4. Kết nối qua Internet từ bất cứ đâu.
+## 1. Cài trên máy tính Windows
 
-## Bước 1: chạy thử trên máy Windows
+1. Tải `remote-desktop-windows.zip` ở trang [Releases, bản "latest"](../../releases/tag/latest) và giải nén vào một thư mục, ví dụ `C:\RemoteDesktop`.
+2. Cần **ffmpeg 6.0 trở lên** (bản "full", ví dụ từ [gyan.dev](https://www.gyan.dev/ffmpeg/builds/)). Cách đơn giản nhất: chép `ffmpeg.exe` vào cùng thư mục với `remote-desktop-host.exe`. Kiểm tra bằng lệnh `ffmpeg -h filter=ddagrab`.
+3. Chạy `start.bat`. Cửa sổ sẽ hiện:
+   ```
+   ID máy tính:  123 456 789
+   Mật khẩu:     abcd2345ef
+   ```
+   Lần đầu, Windows có thể hỏi về tường lửa: chọn **Cho phép** (Allow).
+4. Muốn phần mềm tự chạy khi bật máy: chạy `install-autostart.bat` (gỡ bằng `uninstall-autostart.bat`).
 
-### Cần có
-- **Go** 1.22 trở lên.
-- **ffmpeg 6.0 trở lên**, bản "full" có `ddagrab` (ví dụ bản của gyan.dev hoặc BtbN). Kiểm tra: `ffmpeg -h filter=ddagrab` phải hiện thông tin bộ lọc.
+ID và mật khẩu được lưu ở `%APPDATA%\RemoteDesktopApp\config.json`, giữ nguyên giữa các lần chạy. Đổi mật khẩu: `remote-desktop-host.exe -password MatKhauMoi123`.
 
-### Chạy
-```powershell
-cd host
-go run .
-```
-Màn hình console sẽ in ra địa chỉ (ví dụ `http://192.168.1.10:8080`) và **mã PIN**. Mở địa chỉ đó bằng Safari hoặc trình duyệt trên điện thoại (cùng mạng Wi‑Fi), nhập PIN và bấm **Kết nối**.
+> Tự build thay vì tải: cài Go rồi chạy `windows\build.bat`, hoặc `cd host` rồi `go run .`
 
-Lần đầu chạy, Windows có thể hỏi cho phép qua tường lửa: hãy chọn cho phép trong mạng riêng (Private).
+## 2. Cài trên điện thoại
 
-### Tuỳ chọn
+**Android:** tải `remote-desktop.apk` ở [Releases](../../releases/tag/latest), mở file để cài (cho phép "cài ứng dụng không rõ nguồn gốc" khi được hỏi).
+
+**iPhone:** Apple không cho cài app ngoài App Store nếu không có tài khoản nhà phát triển, nên có 3 cách:
+1. **Web app (dễ nhất, khuyên dùng):** mở `https://duchoang0210.github.io/remote-desktop-app/` bằng Safari, bấm nút Chia sẻ, chọn **Thêm vào Màn hình chính**. Lần đầu cần bật GitHub Pages: vào repo **Settings > Pages**, mục **Source** chọn **GitHub Actions**.
+2. **Cài file IPA:** tải `remote-desktop-unsigned.ipa` ở Releases, cài bằng [Sideloadly](https://sideloadly.io/) hoặc AltStore với Apple ID miễn phí (phải cài lại sau 7 ngày).
+3. **Có máy Mac:** mở `mobile/ios` bằng Xcode, chọn tài khoản của bạn ở mục Signing rồi bấm Run.
+
+Android cũng dùng được cách web app (mở bằng Chrome, chọn "Thêm vào màn hình chính").
+
+## 3. Sử dụng
+
+Trong app bấm **Thêm máy tính**, nhập ID (hoặc địa chỉ IP nếu cùng Wi‑Fi) và mật khẩu, rồi bấm **Kết nối**. Nút ☰ ở góc phải mở menu: bàn phím, đổi chế độ, toàn màn hình, thống kê, ngắt kết nối.
+
+| Cử chỉ | Chế độ Trackpad (mặc định) | Chế độ Chạm |
+|---|---|---|
+| Chạm 1 ngón | Click trái | Click trái tại chỗ chạm |
+| Kéo 1 ngón | Di chuyển con trỏ | Kéo thả (giữ chuột trái) |
+| Chạm, rồi chạm giữ và kéo | Kéo thả | |
+| Chạm giữ | | Click phải |
+| Chạm 2 ngón | Click phải | Click phải |
+| Kéo 2 ngón | Cuộn | Cuộn (khi đang phóng to thì di chuyển khung nhìn) |
+| Chụm/mở 2 ngón | Phóng to, thu nhỏ | Phóng to, thu nhỏ |
+
+Nút Ctrl, Alt, Shift, Win trên thanh phím là phím "dính": bấm Ctrl rồi gõ `c` sẽ thành Ctrl+C.
+
+## 4. Tuỳ chọn của phần mềm máy tính
+
 | Cờ | Mặc định | Ý nghĩa |
 |---|---|---|
-| `-addr` | `:8080` | Cổng web |
-| `-pin` | ngẫu nhiên | Mã PIN cố định |
+| `-password` | | Đặt mật khẩu mới (ít nhất 8 ký tự) và lưu lại |
 | `-fps` | `60` | Số khung hình mỗi giây |
-| `-bitrate` | `8000` | Bitrate (kbps) |
+| `-bitrate` | `8000` | Bitrate (kbps). Mạng 4G yếu thì giảm xuống 3000 |
 | `-encoder` | `auto` | `nvenc` (NVIDIA), `qsv` (Intel), `amf` (AMD), `x264` (CPU) |
-| `-monitor` | `0` | Màn hình thứ mấy |
-| `-source` | `screen` | `test` để phát hình mẫu thay vì màn hình |
+| `-monitor` | `0` | Màn hình thứ mấy (0 là màn hình chính) |
+| `-addr` | `:8080` | Cổng web cho kết nối trong mạng LAN |
+| `-no-remote` | | Chỉ cho kết nối trong mạng LAN |
+| `-broker` | `wss://broker.emqx.io:8084/mqtt` | Máy chủ trung gian để hai bên tìm thấy nhau |
 
-Ví dụ: `go run . -pin 123456 -fps 30 -bitrate 5000`
+Ví dụ: `remote-desktop-host.exe -fps 30 -bitrate 4000`
 
-### Cách hoạt động
-- ffmpeg dùng `ddagrab` (Desktop Duplication API) để quay màn hình, nén H.264 bằng card đồ hoạ nếu có (tự dò NVIDIA, Intel, AMD, nếu không có thì dùng CPU), cấu hình độ trễ thấp (không B-frame, CBR, bộ đệm nhỏ).
-- ffmpeg gửi gói RTP vào cổng UDP nội bộ, phần mềm Go (thư viện Pion) chuyển tiếp các gói đó sang điện thoại qua WebRTC.
-- Trang web bật chế độ phát ngay khi nhận khung hình và hiện thống kê: FPS, bitrate, RTT, bộ đệm, thời gian giải mã.
+## 5. Khắc phục sự cố
 
-### Kiểm thử (máy nào có ffmpeg cũng chạy được)
+- **Điện thoại báo "Máy tính không phản hồi":** kiểm tra phần mềm trên máy tính đang chạy và cửa sổ có dòng `connected to relay`; kiểm tra lại ID, mật khẩu; giờ trên điện thoại và máy tính phải đúng.
+- **Kết nối được nhưng không có hình ("mạng chặn"):** một số mạng 4G hoặc mạng công ty không cho kết nối trực tiếp. Cách xử lý: (1) thêm máy chủ TURN miễn phí vào `config.json` (ví dụ tạo tài khoản ở [Metered](https://www.metered.ca/stun-turn) hoặc [Cloudflare Realtime](https://developers.cloudflare.com/realtime/turn/), rồi thêm `{"urls": ["turn:..."], "username": "...", "credential": "..."}` vào mục `iceServers`), hoặc (2) cài [Tailscale](https://tailscale.com/) miễn phí trên cả máy tính và điện thoại, rồi kết nối bằng địa chỉ IP `100.x.x.x` của máy tính.
+- **Vào bằng IP trong mạng LAN không được:** dùng địa chỉ dạng `192.168.x.x` (xem bằng lệnh `ipconfig`), không dùng `169.254.x.x`. Cho phép phần mềm qua tường lửa Windows.
+- **Không điều khiển được cửa sổ chạy quyền Administrator, hoặc màn hình đen khi có hộp thoại UAC / màn hình khoá:** chạy phần mềm bằng "Run as administrator". Màn hình khoá và hộp thoại UAC là màn hình bảo mật của Windows, phần mềm thường không quay được.
+- **Hình bị giật:** bật thống kê (menu ☰), giảm `-fps` hoặc `-bitrate`.
+
+## Bảo mật
+
+- Tin nhắn thiết lập kết nối qua máy chủ trung gian công cộng được **mã hoá đầu cuối** (AES‑256‑GCM, khoá tạo từ ID và mật khẩu bằng PBKDF2), máy chủ trung gian không đọc được và không ai giả mạo được nếu không có mật khẩu.
+- Hình ảnh và thao tác điều khiển đi trực tiếp giữa điện thoại và máy tính, được WebRTC mã hoá (DTLS‑SRTP).
+- Hãy dùng mật khẩu ngẫu nhiên mặc định hoặc mật khẩu dài; không chia sẻ ID và mật khẩu.
+
+## Cấu trúc mã nguồn
+
 ```
-cd host
-go test ./...
+host/            Phần mềm máy tính (Go)
+  main.go        Khởi động, máy chủ web LAN
+  session.go     WebRTC: video và kênh điều khiển
+  capture.go     Lệnh ffmpeg quay màn hình, chọn bộ mã hoá
+  remote.go      Kết nối qua Internet bằng máy chủ trung gian MQTT
+  secure.go      Mã hoá tin nhắn
+  input*.go      Điều khiển chuột, bàn phím (SendInput của Windows)
+  web/           Giao diện điện thoại (HTML/JS), dùng chung cho web app và app Flutter
+  e2e/           Kiểm thử tự động bằng Chrome
+mobile/          App Flutter (Android, iOS) chạy giao diện web/ bên trong
+windows/         Script chạy, tự khởi động, build
+.github/         Tự động build APK, IPA, file .exe và đăng web app
 ```
+
+**Phát triển:** `cd host && go test ./...` (cần ffmpeg; để chạy cả kiểm thử trình duyệt: `cd host/e2e && npm install`). App Flutter: chạy `mobile/tool/sync_web.sh` (hoặc `sync_web.bat`) rồi `flutter run` trong `mobile/`.
+
+**Nâng cấp sau này:** khi có VPS, tự dựng máy chủ MQTT (ví dụ Mosquitto) và TURN (coturn) rồi trỏ `-broker` và `iceServers` vào đó; thêm tài khoản người dùng, truyền file, âm thanh.

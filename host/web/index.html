@@ -2,153 +2,111 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Remote Desktop - Test</title>
-<style>
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: #111; color: #eee;
-    font: 15px/1.4 system-ui, -apple-system, sans-serif; }
-  #login { display: flex; flex-direction: column; gap: 12px; align-items: center;
-    justify-content: center; height: 100%; padding: 24px; }
-  #login input { font-size: 24px; letter-spacing: 6px; text-align: center; width: 200px;
-    padding: 10px; border-radius: 8px; border: 1px solid #444; background: #222; color: #fff; }
-  button { font-size: 16px; padding: 10px 20px; border-radius: 8px; border: 0;
-    background: #2f7cf6; color: #fff; }
-  #error { color: #ff7b7b; min-height: 1.4em; }
-  #viewer { display: none; position: fixed; inset: 0; }
-  video { width: 100%; height: 100%; object-fit: contain; background: #000; }
-  #stats { position: absolute; top: 8px; left: 8px; padding: 6px 10px; border-radius: 6px;
-    background: rgba(0,0,0,.6); font: 12px/1.5 ui-monospace, monospace; white-space: pre;
-    pointer-events: none; }
-  #toolbar { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
-  #toolbar button { padding: 6px 10px; font-size: 13px; background: rgba(0,0,0,.6); }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Remote Desktop">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<title>Remote Desktop</title>
 </head>
 <body>
-<div id="login">
-  <h2>Xem màn hình máy tính</h2>
-  <input id="pin" inputmode="numeric" maxlength="6" placeholder="PIN" autocomplete="off">
-  <button id="connect">Kết nối</button>
-  <div id="error"></div>
-</div>
-<div id="viewer">
-  <video id="video" autoplay playsinline muted></video>
-  <div id="stats">Đang kết nối...</div>
-  <div id="toolbar">
-    <button id="toggleStats">Thống kê</button>
-    <button id="fullscreen">Toàn màn hình</button>
-    <button id="disconnect">Ngắt</button>
+
+<!-- Home: saved computers -->
+<main id="home">
+  <header><h1>Remote Desktop</h1><button id="openSettings" class="icon" aria-label="Cài đặt">⚙</button></header>
+  <ul id="computers"></ul>
+  <p id="empty" class="hint">Chưa có máy tính nào. Bấm "Thêm máy tính" và nhập ID, mật khẩu hiện trên phần mềm ở máy tính.</p>
+  <button id="addComputer" class="primary wide">+ Thêm máy tính</button>
+  <p id="homeError" class="error"></p>
+</main>
+
+<!-- Add / edit a computer -->
+<dialog id="editor">
+  <form method="dialog" id="editorForm">
+    <h2 id="editorTitle">Thêm máy tính</h2>
+    <label>Tên gợi nhớ<input name="name" placeholder="Máy ở nhà" autocomplete="off"></label>
+    <label>ID máy tính hoặc địa chỉ IP<input name="target" required placeholder="123 456 789 hoặc 192.168.1.10" autocomplete="off" autocapitalize="off"></label>
+    <label>Mật khẩu<input name="password" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <p class="hint">Dùng ID để kết nối từ bất cứ đâu. Dùng địa chỉ IP khi điện thoại và máy tính chung mạng Wi‑Fi.</p>
+    <div class="row">
+      <button type="button" id="deleteComputer" class="danger">Xoá</button>
+      <span class="grow"></span>
+      <button value="cancel" formnovalidate>Huỷ</button>
+      <button value="save" class="primary">Lưu</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Settings -->
+<dialog id="settings">
+  <form method="dialog" id="settingsForm">
+    <h2>Cài đặt</h2>
+    <label>Chế độ điều khiển mặc định
+      <select name="mode"><option value="trackpad">Bàn di chuột (trackpad)</option><option value="touch">Chạm trực tiếp</option></select>
+    </label>
+    <label>Tốc độ con trỏ<input name="speed" type="range" min="0.6" max="4" step="0.1"></label>
+    <label>Máy chủ trung gian (nâng cao)<input name="broker" autocomplete="off" autocapitalize="off"></label>
+    <div class="row"><span class="grow"></span><button value="cancel" formnovalidate>Huỷ</button><button value="save" class="primary">Lưu</button></div>
+  </form>
+</dialog>
+
+<!-- Connecting -->
+<div id="connecting" hidden><div class="spinner"></div><p id="connectingText">Đang kết nối...</p><button id="cancelConnect">Huỷ</button></div>
+
+<!-- Remote screen -->
+<section id="viewer" hidden>
+  <div id="surface">
+    <div id="stage"><video id="video" autoplay playsinline muted></video></div>
+    <div id="cursor" hidden></div>
   </div>
-</div>
-<script>
-const $ = (id) => document.getElementById(id);
-let pc = null, statsTimer = null, last = null;
+  <div id="stats" hidden></div>
+  <div id="toolbar">
+    <button id="tbMenu" aria-label="Menu">☰</button>
+    <div id="tbItems" hidden>
+      <button id="tbKeyboard">⌨ Bàn phím</button>
+      <button id="tbMode">🖱 Trackpad</button>
+      <button id="tbZoom">⤢ Bỏ phóng to</button>
+      <button id="tbFull">⛶ Toàn màn hình</button>
+      <button id="tbStats">📊 Thống kê</button>
+      <button id="tbDisconnect" class="danger">✕ Ngắt kết nối</button>
+    </div>
+  </div>
+  <div id="keybar" hidden>
+    <button data-key="Escape">Esc</button>
+    <button data-key="Tab">Tab</button>
+    <button data-mod="17">Ctrl</button>
+    <button data-mod="18">Alt</button>
+    <button data-mod="16">Shift</button>
+    <button data-mod="91">Win</button>
+    <button data-key="ArrowLeft">←</button>
+    <button data-key="ArrowUp">↑</button>
+    <button data-key="ArrowDown">↓</button>
+    <button data-key="ArrowRight">→</button>
+    <button data-key="Backspace">⌫</button>
+    <button data-key="Delete">Del</button>
+    <button data-key="Home">Home</button>
+    <button data-key="End">End</button>
+    <button data-key="PageUp">PgUp</button>
+    <button data-key="PageDown">PgDn</button>
+    <button data-combo="Control+c">Copy</button>
+    <button data-combo="Control+v">Paste</button>
+    <button data-combo="Control+z">Undo</button>
+    <button data-combo="Alt+Tab">Alt+Tab</button>
+    <button data-combo="Meta+d">Desktop</button>
+    <button data-combo="Control+Shift+Escape">Task Mgr</button>
+    <button data-key="F1">F1</button><button data-key="F2">F2</button><button data-key="F3">F3</button>
+    <button data-key="F4">F4</button><button data-key="F5">F5</button><button data-key="F6">F6</button>
+    <button data-key="F7">F7</button><button data-key="F8">F8</button><button data-key="F9">F9</button>
+    <button data-key="F10">F10</button><button data-key="F11">F11</button><button data-key="F12">F12</button>
+  </div>
+  <textarea id="kbd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Bàn phím"></textarea>
+</section>
 
-$('pin').value = localStorage.getItem('pin') || '';
-$('connect').onclick = connect;
-$('pin').onkeydown = (e) => { if (e.key === 'Enter') connect(); };
-$('disconnect').onclick = disconnect;
-$('toggleStats').onclick = () => $('stats').hidden = !$('stats').hidden;
-$('fullscreen').onclick = () => {
-  const el = $('viewer');
-  if (el.requestFullscreen) el.requestFullscreen();
-  else if ($('video').webkitEnterFullscreen) $('video').webkitEnterFullscreen(); // iPhone
-};
-
-async function connect() {
-  $('error').textContent = '';
-  const pin = $('pin').value.trim();
-  pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
-  const transceiver = pc.addTransceiver('video', { direction: 'recvonly' });
-  preferH264(transceiver);
-  // Ask the browser to play frames as soon as they arrive (lowest latency).
-  const r = transceiver.receiver;
-  if ('jitterBufferTarget' in r) r.jitterBufferTarget = 0;
-  if ('playoutDelayHint' in r) r.playoutDelayHint = 0;
-
-  pc.ontrack = (e) => { $('video').srcObject = e.streams[0] || new MediaStream([e.track]); };
-  pc.onconnectionstatechange = () => {
-    if (pc && (pc.connectionState === 'failed' || pc.connectionState === 'closed')) {
-      disconnect('Mất kết nối (' + pc.connectionState + ')');
-    }
-  };
-
-  try {
-    await pc.setLocalDescription(await pc.createOffer());
-    await iceGatheringComplete(pc);
-    const res = await fetch('/api/offer', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin, sdp: pc.localDescription.sdp }),
-    });
-    if (!res.ok) throw new Error(res.status === 401 ? 'Sai mã PIN' : await res.text());
-    const { sdp } = await res.json();
-    await pc.setRemoteDescription({ type: 'answer', sdp });
-    localStorage.setItem('pin', pin);
-    $('login').style.display = 'none';
-    $('viewer').style.display = 'block';
-    last = null;
-    statsTimer = setInterval(updateStats, 1000);
-  } catch (err) {
-    disconnect(err.message);
-  }
-}
-
-function disconnect(message) {
-  clearInterval(statsTimer);
-  if (pc) { pc.close(); pc = null; }
-  $('video').srcObject = null;
-  $('viewer').style.display = 'none';
-  $('login').style.display = 'flex';
-  $('error').textContent = typeof message === 'string' ? message : '';
-}
-
-function preferH264(transceiver) {
-  if (!RTCRtpReceiver.getCapabilities || !transceiver.setCodecPreferences) return;
-  const codecs = RTCRtpReceiver.getCapabilities('video').codecs;
-  const h264 = codecs.filter((c) => c.mimeType === 'video/H264');
-  if (h264.length) transceiver.setCodecPreferences(h264);
-}
-
-function iceGatheringComplete(pc) {
-  if (pc.iceGatheringState === 'complete') return Promise.resolve();
-  return new Promise((resolve) => {
-    const timeout = setTimeout(resolve, 2000);
-    pc.addEventListener('icegatheringstatechange', () => {
-      if (pc.iceGatheringState === 'complete') { clearTimeout(timeout); resolve(); }
-    });
-  });
-}
-
-async function updateStats() {
-  if (!pc) return;
-  const report = await pc.getStats();
-  let v = null, rtt = null;
-  report.forEach((s) => {
-    if (s.type === 'inbound-rtp' && s.kind === 'video') v = s;
-    if (s.type === 'candidate-pair' && s.state === 'succeeded' && s.nominated) rtt = s.currentRoundTripTime;
-  });
-  if (!v) return;
-  const now = { t: v.timestamp, bytes: v.bytesReceived, jb: v.jitterBufferDelay || 0,
-    jbCount: v.jitterBufferEmittedCount || 0, dec: v.totalDecodeTime || 0, frames: v.framesDecoded || 0 };
-  if (last) {
-    const dt = (now.t - last.t) / 1000;
-    const mbps = ((now.bytes - last.bytes) * 8 / dt / 1e6).toFixed(1);
-    const jbMs = now.jbCount > last.jbCount ? (now.jb - last.jb) / (now.jbCount - last.jbCount) * 1000 : 0;
-    const decMs = now.frames > last.frames ? (now.dec - last.dec) / (now.frames - last.frames) * 1000 : 0;
-    const rttMs = rtt != null ? rtt * 1000 : 0;
-    $('stats').textContent =
-      `Độ phân giải: ${v.frameWidth || '?'}x${v.frameHeight || '?'}\n` +
-      `FPS:          ${v.framesPerSecond || 0}\n` +
-      `Bitrate:      ${mbps} Mbps\n` +
-      `RTT mạng:     ${rttMs.toFixed(0)} ms\n` +
-      `Bộ đệm:       ${jbMs.toFixed(0)} ms\n` +
-      `Giải mã:      ${decMs.toFixed(1)} ms\n` +
-      `Độ trễ ước tính: ~${(rttMs / 2 + jbMs + decMs).toFixed(0)} ms (chưa tính mã hoá)\n` +
-      `Mất gói:      ${v.packetsLost || 0}`;
-  }
-  last = now;
-}
-</script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

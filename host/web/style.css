@@ -1,0 +1,64 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: #14161a; color: #e9ebef;
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button { font: inherit; padding: 10px 16px; border-radius: 10px; border: 1px solid #2c3038;
+  background: #1f232a; color: inherit; cursor: pointer; }
+button.primary { background: #2f7cf6; border-color: #2f7cf6; color: #fff; }
+button.danger { color: #ff8a8a; }
+button.wide { width: 100%; }
+button.icon { padding: 6px 12px; font-size: 20px; background: none; border: 0; }
+input, select { font: inherit; width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid #2c3038; background: #0f1115; color: inherit; }
+input[type=range] { padding: 0; }
+label { display: block; margin: 14px 0 0; font-size: 14px; color: #aab0bb; }
+.hint { color: #8b919c; font-size: 14px; }
+.error { color: #ff8a8a; white-space: pre-line; }
+.row { display: flex; gap: 8px; align-items: center; margin-top: 18px; }
+.grow { flex: 1; }
+[hidden] { display: none !important; }
+
+/* Home */
+#home { max-width: 560px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px 32px; }
+#home header { display: flex; align-items: center; justify-content: space-between; }
+#home h1 { font-size: 24px; margin: 8px 0 16px; }
+#computers { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 10px; }
+#computers li { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 14px;
+  background: #1c2027; border: 1px solid #262b33; }
+#computers .info { flex: 1; min-width: 0; cursor: pointer; }
+#computers .name { font-weight: 600; }
+#computers .target { color: #8b919c; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+#computers .pc { font-size: 26px; }
+
+dialog { width: min(92vw, 440px); border: 1px solid #2c3038; border-radius: 16px; background: #1a1d23;
+  color: inherit; padding: 20px; }
+dialog::backdrop { background: rgba(0, 0, 0, .6); }
+dialog h2 { margin: 0 0 4px; font-size: 20px; }
+
+#connecting { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 12px; background: #14161a; z-index: 5; padding: 24px; text-align: center; }
+.spinner { width: 40px; height: 40px; border-radius: 50%; border: 4px solid #2c3038; border-top-color: #2f7cf6;
+  animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Viewer */
+#viewer { position: fixed; inset: 0; background: #000; overflow: hidden; }
+#surface { position: absolute; inset: 0; touch-action: none; overflow: hidden; user-select: none;
+  -webkit-user-select: none; -webkit-touch-callout: none; }
+#stage { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+#video { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+#cursor { position: absolute; left: 0; top: 0; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+  border-radius: 50%; border: 2px solid #fff; background: rgba(47, 124, 246, .55);
+  box-shadow: 0 0 4px rgba(0,0,0,.8); pointer-events: none; }
+#stats { position: absolute; left: max(8px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); padding: 6px 10px;
+  border-radius: 8px; background: rgba(0,0,0,.65); font: 12px/1.5 ui-monospace, Menlo, monospace;
+  white-space: pre; pointer-events: none; }
+#toolbar { position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
+  display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+#toolbar button { background: rgba(20, 22, 26, .8); border-color: rgba(255,255,255,.12); padding: 8px 12px; font-size: 14px; }
+#tbItems { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+#keybar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 6px; overflow-x: auto;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: rgba(20, 22, 26, .92); }
+#keybar button { flex: none; padding: 8px 12px; font-size: 14px; }
+#keybar button.active { background: #2f7cf6; border-color: #2f7cf6; color: #fff; }
+#kbd { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0;
+  font-size: 16px; /* 16px stops iOS from zooming the page */ }
