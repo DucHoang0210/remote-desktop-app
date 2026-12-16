@@ -1,25 +1,62 @@
 // The phone app: a full-screen web view that runs the same web client as the
 // Windows program serves (host/web, copied into assets/web at build time).
 //
-// The pages are served from http://localhost inside the app, which browsers
-// treat as a secure origin, so encryption (WebCrypto) and WebRTC work, and
-// saved computers persist in the web view's storage.
+// The pages are served by a tiny server inside the app at http://127.0.0.1,
+// which web views treat as a secure origin, so encryption (WebCrypto) and
+// WebRTC work, and saved computers persist in the web view's storage.
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 // Keep the port fixed: saved computers are stored per origin (host + port).
 const int localPort = 8765;
-final localServer = InAppLocalhostServer(documentRoot: 'assets/web', port: localPort);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await localServer.start();
+  await startAssetServer();
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   await WakelockPlus.enable();
   runApp(const RemoteDesktopApp());
+}
+
+const _contentTypes = {
+  'html': 'text/html; charset=utf-8',
+  'js': 'text/javascript; charset=utf-8',
+  'css': 'text/css; charset=utf-8',
+  'svg': 'image/svg+xml',
+  'png': 'image/png',
+  'webmanifest': 'application/manifest+json',
+  'json': 'application/json',
+};
+
+/// Serves assets/web on the loopback interface only (not reachable from the network).
+Future<void> startAssetServer() async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, localPort, shared: true);
+  server.listen((req) async {
+    var path = req.uri.path;
+    if (path == '/' || path.isEmpty) path = '/index.html';
+    if (path.contains('..')) {
+      req.response.statusCode = HttpStatus.forbidden;
+      await req.response.close();
+      return;
+    }
+    try {
+      final data = await rootBundle.load('assets/web$path');
+      final ext = path.split('.').last;
+      req.response.headers.set(HttpHeaders.contentTypeHeader, _contentTypes[ext] ?? 'application/octet-stream');
+      req.response.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
+      req.response.add(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    } catch (_) {
+      req.response.statusCode = HttpStatus.notFound;
+    }
+    await req.response.close();
+  });
 }
 
 class RemoteDesktopApp extends StatelessWidget {
@@ -44,7 +81,34 @@ class ClientPage extends StatefulWidget {
 }
 
 class _ClientPageState extends State<ClientPage> {
-  InAppWebViewController? _controller;
+  late final WebViewController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    PlatformWebViewControllerCreationParams params = const PlatformWebViewControllerCreationParams();
+    if (WebViewPlatform.instance is WebKitWebViewPlatform) {
+      // iPhone: play video inline and without a tap.
+      params = WebKitWebViewControllerCreationParams(
+        allowsInlineMediaPlayback: true,
+        mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
+      );
+    }
+    _controller = WebViewController.fromPlatformCreationParams(params)
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(const Color(0xFF14161A))
+      ..loadRequest(Uri.parse('http://127.0.0.1:$localPort/index.html'));
+
+    final platform = _controller.platform;
+    if (platform is AndroidWebViewController) {
+      platform.setMediaPlaybackRequiresUserGesture(false);
+      AndroidWebViewController.enableDebugging(kDebugMode);
+    }
+    if (platform is WebKitWebViewController) {
+      platform.setInspectable(kDebugMode);
+      platform.setAllowsBackForwardNavigationGestures(false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,30 +117,11 @@ class _ClientPageState extends State<ClientPage> {
       // Android back button: disconnect if connected, otherwise leave the app.
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        final connected = await _controller?.evaluateJavascript(
-            source: 'window.rdapp && window.rdapp.session ? (window.rdapp.disconnect(), true) : false');
-        if (connected != true) SystemNavigator.pop();
+        final result = await _controller.runJavaScriptReturningResult(
+            'window.rdapp && window.rdapp.session ? (window.rdapp.disconnect(), 1) : 0');
+        if (result.toString() != '1') SystemNavigator.pop();
       },
-      child: Scaffold(
-        body: InAppWebView(
-          initialUrlRequest: URLRequest(url: WebUri('http://localhost:$localPort/index.html')),
-          initialSettings: InAppWebViewSettings(
-            javaScriptEnabled: true,
-            domStorageEnabled: true,
-            mediaPlaybackRequiresUserGesture: false,
-            allowsInlineMediaPlayback: true,
-            supportZoom: false,
-            disableContextMenu: true,
-            disableLongPressContextMenuOnLinks: true,
-            useHybridComposition: true,
-            transparentBackground: false,
-            isInspectable: kDebugMode,
-          ),
-          onWebViewCreated: (c) => _controller = c,
-          onPermissionRequest: (controller, request) async =>
-              PermissionResponse(resources: request.resources, action: PermissionResponseAction.GRANT),
-        ),
-      ),
+      child: Scaffold(body: WebViewWidget(controller: _controller)),
     );
   }
 }
