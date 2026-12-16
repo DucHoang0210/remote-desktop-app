@@ -41,7 +41,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Free disk space (the Android NDK download needs it)
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift && df -h /
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -51,6 +53,18 @@ jobs:
           cache: true
       - name: Copy web client into the app
         run: rm -rf mobile/assets/web && cp -r host/web mobile/assets/web
+      - name: Install the Android NDK Flutter expects (retry on flaky downloads)
+        working-directory: mobile
+        run: |
+          FLUTTER_ROOT=$(dirname $(dirname $(which flutter)))
+          NDK=$(grep 'val ndkVersion' $FLUTTER_ROOT/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt | grep -o '[0-9][0-9.]*' | head -1)
+          echo "NDK $NDK"
+          for i in 1 2 3; do
+            $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;$NDK" < /dev/null > /tmp/ndk.log 2>&1 || true
+            [ -f "$ANDROID_HOME/ndk/$NDK/source.properties" ] && break
+            tail -5 /tmp/ndk.log; sleep 15
+          done
+          df -h /
       - name: Build APK
         working-directory: mobile
         run: |
