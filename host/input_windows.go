@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"sort"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -115,16 +116,42 @@ var (
 	})
 )
 
+var enumMu sync.Mutex
+
+// monitorList returns the monitors with the primary one first, matching
+// ffmpeg's ddagrab output numbering on typical setups.
+func monitorList() []monitor {
+	enumMu.Lock()
+	defer enumMu.Unlock()
+	enumMonitors = nil
+	procEnumDisplayMonitors.Call(0, 0, enumCallback, 0)
+	mons := append([]monitor(nil), enumMonitors...)
+	sort.SliceStable(mons, func(i, j int) bool { return mons[i].primary && !mons[j].primary })
+	return mons
+}
+
+// listMonitors describes the monitors for the viewer's monitor menu.
+func listMonitors() []MonitorInfo {
+	var out []MonitorInfo
+	for i, m := range monitorList() {
+		out = append(out, MonitorInfo{I: i, W: int(m.r.right - m.r.left), H: int(m.r.bottom - m.r.top), Primary: m.primary})
+	}
+	return out
+}
+
+// SetMonitor makes pointer coordinates refer to another monitor.
+// Callers hold the injector's lock.
+func (w *windowsInput) SetMonitor(i int) {
+	w.monitor = i
+	w.checked = time.Time{}
+}
+
 // monitorRect returns the captured monitor's position on the virtual desktop,
 // refreshed every few seconds in case the display layout changes.
-// Monitors are ordered with the primary one first, matching ffmpeg's ddagrab
-// output numbering on typical setups. Callers hold the injector's lock.
+// Callers hold the injector's lock.
 func (w *windowsInput) monitorRect() rect {
 	if time.Since(w.checked) > 3*time.Second {
-		enumMonitors = nil
-		procEnumDisplayMonitors.Call(0, 0, enumCallback, 0)
-		mons := enumMonitors
-		sort.SliceStable(mons, func(i, j int) bool { return mons[i].primary && !mons[j].primary })
+		mons := monitorList()
 		if w.monitor >= 0 && w.monitor < len(mons) {
 			w.rect = mons[w.monitor].r
 		} else {

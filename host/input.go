@@ -34,6 +34,20 @@ type InputBackend interface {
 	Text(s string) error
 }
 
+// MonitorInfo describes one monitor the viewer can choose.
+type MonitorInfo struct {
+	I       int  `json:"i"`
+	W       int  `json:"w"`
+	H       int  `json:"h"`
+	Primary bool `json:"primary"`
+}
+
+// monitorSetter is implemented by backends whose pointer coordinates depend
+// on which monitor is being captured.
+type monitorSetter interface {
+	SetMonitor(i int)
+}
+
 // InputInjector validates events and remembers what is held down, so that
 // nothing stays stuck if the viewer disconnects in the middle of a drag.
 type InputInjector struct {
@@ -86,6 +100,15 @@ func (in *InputInjector) Handle(ev InputEvent) error {
 		return in.backend.Text(ev.S)
 	default:
 		return fmt.Errorf("unknown input event %q", ev.T)
+	}
+}
+
+// SetMonitor switches pointer coordinates to another monitor.
+func (in *InputInjector) SetMonitor(i int) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if ms, ok := in.backend.(monitorSetter); ok {
+		ms.SetMonitor(i)
 	}
 }
 

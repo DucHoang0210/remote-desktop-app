@@ -7,6 +7,10 @@
 - Điều khiển chuột kiểu bàn di chuột (trackpad) hoặc chạm trực tiếp; cuộn hai ngón; phóng to bằng hai ngón.
 - Bàn phím điện thoại (gõ được tiếng Việt), thanh phím đặc biệt: Esc, Tab, Ctrl, Alt, Shift, Win, mũi tên, F1 đến F12, Copy, Paste, Alt+Tab...
 - Kết nối bằng **ID + mật khẩu** từ bất cứ đâu, hoặc bằng **địa chỉ IP** trong cùng mạng Wi‑Fi.
+- **Đồng bộ clipboard** (chữ) hai chiều giữa máy tính và điện thoại.
+- **Gửi file** từ điện thoại sang máy tính (lưu vào `Downloads\RemoteDesktop`).
+- **Đổi chất lượng hình** (Tiết kiệm, Cân bằng, Cao, Tối đa) và **chọn màn hình** khi máy có nhiều màn hình, ngay lúc đang xem.
+- **Tự kết nối lại** khi mạng chập chờn (ví dụ chuyển từ Wi‑Fi sang 4G).
 - Tự chạy khi bật máy.
 
 ## 1. Cài trên máy tính Windows
@@ -52,6 +56,13 @@ Trong app bấm **Thêm máy tính**, nhập ID (hoặc địa chỉ IP nếu c�
 
 Nút Ctrl, Alt, Shift, Win trên thanh phím là phím "dính": bấm Ctrl rồi gõ `c` sẽ thành Ctrl+C.
 
+Các mục khác trong menu ☰:
+- **📋 Clipboard:** khi bạn copy chữ trên máy tính, điện thoại hiện thông báo "Đã nhận clipboard", chạm vào để chép vào điện thoại. Muốn gửi chữ sang máy tính: dán vào ô "Gửi chữ sang máy tính", bấm Gửi, rồi Ctrl+V trên máy tính.
+- **🎚 Chất lượng, màn hình:** chọn Tiết kiệm khi dùng 4G yếu, Tối đa khi cùng mạng Wi‑Fi. Máy có nhiều màn hình thì chọn màn hình ở đây. Không cần kết nối lại.
+- **📁 Gửi file sang máy tính:** chọn một hoặc nhiều file (ảnh, tài liệu, tối đa 4 GB mỗi file). File lưu vào `Downloads\RemoteDesktop` trên máy tính; trùng tên thì tự thêm `(1)`, `(2)`.
+
+Mất mạng giữa chừng, app tự kết nối lại tối đa 5 lần và giữ nguyên lựa chọn chất lượng. Nếu một điện thoại khác kết nối vào máy tính, điện thoại cũ sẽ được báo và không tự kết nối lại.
+
 ## 4. Tuỳ chọn của phần mềm máy tính
 
 | Cờ | Mặc định | Ý nghĩa |
@@ -63,6 +74,7 @@ Nút Ctrl, Alt, Shift, Win trên thanh phím là phím "dính": bấm Ctrl rồi
 | `-monitor` | `0` | Màn hình thứ mấy (0 là màn hình chính) |
 | `-addr` | `:8080` | Cổng web cho kết nối trong mạng LAN |
 | `-no-remote` | | Chỉ cho kết nối trong mạng LAN |
+| `-files-dir` | `Downloads\RemoteDesktop` | Thư mục lưu file gửi từ điện thoại |
 | `-broker` | `wss://broker.emqx.io:8084/mqtt` | Máy chủ trung gian để hai bên tìm thấy nhau |
 
 Ví dụ: `remote-desktop-host.exe -fps 30 -bitrate 4000`
@@ -86,7 +98,11 @@ Ví dụ: `remote-desktop-host.exe -fps 30 -bitrate 4000`
 ```
 host/            Phần mềm máy tính (Go)
   main.go        Khởi động, máy chủ web LAN
-  session.go     WebRTC: video và kênh điều khiển
+  session.go     WebRTC: video, các kênh dữ liệu, đổi cấu hình khi đang xem
+  control.go     Kênh "control": chất lượng, màn hình, clipboard
+  filerecv.go    Nhận file từ điện thoại
+  clipboard*.go  Clipboard Windows (và bản giả để kiểm thử)
+  rtpseq.go      Giữ video liền mạch khi ffmpeg khởi động lại
   capture.go     Lệnh ffmpeg quay màn hình, chọn bộ mã hoá
   remote.go      Kết nối qua Internet bằng máy chủ trung gian MQTT
   secure.go      Mã hoá tin nhắn
@@ -96,8 +112,12 @@ host/            Phần mềm máy tính (Go)
 mobile/          App Flutter (Android, iOS) chạy giao diện web/ bên trong
 windows/         Script chạy, tự khởi động, build
 .github/         Tự động build APK, IPA, file .exe và đăng web app
+specs/           Tài liệu spec-kit: spec, plan, tasks cho từng tính năng
+.specify/        Cấu hình spec-kit (constitution ở .specify/memory/constitution.md)
 ```
+
+**Phát triển tính năng mới bằng [spec-kit](https://github.com/github/spec-kit):** mở Claude Code trong thư mục repo và dùng lần lượt `/speckit-specify <mô tả tính năng>`, `/speckit-plan`, `/speckit-tasks`, `/speckit-implement`. Ví dụ đã làm: [`specs/001-v2-upgrade`](specs/001-v2-upgrade/spec.md).
 
 **Phát triển:** `cd host && go test ./...` (cần ffmpeg; để chạy cả kiểm thử trình duyệt: `cd host/e2e && npm install`). App Flutter: chạy `mobile/tool/sync_web.sh` (hoặc `sync_web.bat`) rồi `flutter run` trong `mobile/`.
 
-**Nâng cấp sau này:** khi có VPS, tự dựng máy chủ MQTT (ví dụ Mosquitto) và TURN (coturn) rồi trỏ `-broker` và `iceServers` vào đó; thêm tài khoản người dùng, truyền file, âm thanh.
+**Nâng cấp sau này:** khi có VPS, tự dựng máy chủ MQTT (ví dụ Mosquitto) và TURN (coturn) rồi trỏ `-broker` và `iceServers` vào đó; thêm tài khoản người dùng, âm thanh, gửi file từ máy tính sang điện thoại.

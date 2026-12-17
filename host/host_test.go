@@ -93,7 +93,9 @@ func testSessions(t *testing.T, rec *recordingInput) *SessionManager {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewSessionManager(cfg, enc, nil, NewInputInjector(rec))
+	sm := NewSessionManager(cfg, enc, nil, NewInputInjector(rec))
+	sm.FilesDir = t.TempDir()
+	return sm
 }
 
 // TestLANSignaling connects a Go WebRTC viewer over the local HTTP API,
@@ -140,7 +142,9 @@ func TestLANSignaling(t *testing.T) {
 	})
 	inputOpen := make(chan *webrtc.DataChannel, 1)
 	pc.OnDataChannel(func(dc *webrtc.DataChannel) {
-		dc.OnOpen(func() { inputOpen <- dc })
+		if dc.Label() == "input" {
+			dc.OnOpen(func() { inputOpen <- dc })
+		}
 	})
 
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer.SDP}); err != nil {
@@ -208,12 +212,25 @@ func TestBrowserEndToEnd(t *testing.T) {
 	// Use localhost so the page is a secure context (needed for WebCrypto).
 	pageURL := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
 
+	// Put text on the computer's clipboard once the phone has typed (see browser.mjs).
+	go func() {
+		deadline := time.Now().Add(60 * time.Second)
+		for !strings.Contains(rec.all(), "key 13 true") && time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
+		}
+		time.Sleep(500 * time.Millisecond)
+		_ = systemClipboard.WriteText("chữ từ máy tính")
+	}()
+
 	script, _ := filepath.Abs("e2e/browser.mjs")
 	cmd := exec.Command("node", script, pageURL, brokerURL, cfg.ID, cfg.Password, srv.Listener.Addr().String())
 	out, err := cmd.CombinedOutput()
 	t.Logf("browser output:\n%s", out)
 	if err != nil {
 		t.Fatalf("browser test failed: %v", err)
+	}
+	if text, _ := systemClipboard.ReadText(); text != "chữ từ điện thoại" {
+		t.Errorf("computer clipboard is %q", text)
 	}
 	events := rec.all()
 	for _, want := range []string{"button 0 true", "button 0 false", "button 2 true", "text Việt", "key 13 true", "wheel"} {

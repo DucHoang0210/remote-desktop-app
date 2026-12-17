@@ -25,3 +25,8 @@ func (logInput) Key(vk int, down bool) error {
 }
 func (logInput) Text(s string) error { log.Printf("input: text %q", s); return nil }
 func hideWindow(*exec.Cmd)           {}
+
+// listMonitors reports one monitor the size of the synthetic test picture.
+func listMonitors() []MonitorInfo {
+	return []MonitorInfo{{I: 0, W: 1280, H: 720, Primary: true}}
+}

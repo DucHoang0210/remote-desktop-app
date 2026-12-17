@@ -81,7 +81,10 @@ export function isAddress(target) {
   return /[.:a-zA-Z]/.test(t.replace(/\s/g, ''));
 }
 
-// connect sets up WebRTC with the host and returns { pc, stream, input }.
+// connect sets up WebRTC with the host and returns { pc, stream, input, channels }.
+// channels holds every data channel by label ("input", "control", "file");
+// session.onchannel(channel) is called for channels that open later.
+// Older hosts only have "input".
 export async function connect(computer, { broker, onState } = {}) {
   const transport = isAddress(computer.target)
     ? new LanTransport(computer.target, computer.password)
@@ -100,8 +103,14 @@ export async function connect(computer, { broker, onState } = {}) {
     const gotStream = new Promise((resolve) => {
       pc.ontrack = (e) => resolve(e.streams[0] || new MediaStream([e.track]));
     });
+    const session = { pc, channels: {}, onchannel: null };
     const gotInput = new Promise((resolve) => {
-      pc.ondatachannel = (e) => resolve(e.channel);
+      pc.ondatachannel = (e) => {
+        const ch = e.channel;
+        session.channels[ch.label] = ch;
+        if (ch.label === 'input') resolve(ch);
+        else if (session.onchannel) session.onchannel(ch);
+      };
     });
 
     await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
@@ -120,7 +129,7 @@ export async function connect(computer, { broker, onState } = {}) {
     const timeout = (ms) => new Promise((_, reject) => setTimeout(() => reject(new Error(
       'Không thiết lập được kết nối trực tiếp tới máy tính (mạng chặn). Xem mục "Khắc phục sự cố" trong hướng dẫn.')), ms));
     const [stream, input] = await Promise.race([Promise.all([gotStream, gotInput]), timeout(20000)]);
-    return { pc, stream, input };
+    return Object.assign(session, { stream, input });
   } finally {
     transport.close();
   }
