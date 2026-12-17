@@ -1,6 +1,7 @@
 import { connect, DEFAULT_BROKER, isAddress } from './signal.js';
 import { InputController } from './input.js';
 import { KeyboardController } from './keyboard.js';
+import { Features } from './features.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -12,8 +13,10 @@ const store = {
   set settings(v) { localStorage.setItem('settings', JSON.stringify(v)); },
 };
 
-let session = null;     // { pc, input, stream }
+let session = null;     // { pc, input, stream, channels }
+let computer = null;    // the computer we are connected to
 let cancelled = false;
+let reconnecting = false;
 let editing = -1;
 
 // ---------- Home ----------
@@ -86,18 +89,20 @@ $('settings').addEventListener('close', () => {
 
 // ---------- Connecting ----------
 
-async function start(computer) {
+async function start(target) {
   $('homeError').textContent = '';
   cancelled = false;
+  computer = target;
+  features.forget();
   $('connecting').hidden = false;
   $('connectingText').textContent = 'Đang kết nối...';
   try {
-    const s = await connect(computer, {
+    const s = await connect(target, {
       broker: store.settings.broker,
       onState: (text) => { $('connectingText').textContent = text; },
     });
     if (cancelled) { s.pc.close(); return; }
-    showViewer(s);
+    showViewer(s, store.settings.mode);
   } catch (err) {
     if (!cancelled) $('homeError').textContent = err.message || String(err);
   } finally {
@@ -109,7 +114,42 @@ async function start(computer) {
 $('cancelConnect').onclick = () => {
   cancelled = true;
   $('connecting').hidden = true;
+  if (reconnecting) goHome('');
 };
+
+// ---------- Reconnecting ----------
+
+const RETRIES = 5;
+
+// connectionLost is called when the link drops without the user asking:
+// try to get back to the same computer, keeping the current mode and settings.
+async function connectionLost(message) {
+  if (!session || reconnecting) return;
+  const mode = inputCtl.mode;
+  teardown();
+  reconnecting = true;
+  cancelled = false;
+  $('connecting').hidden = false;
+  let lastError = message;
+  for (let attempt = 1; attempt <= RETRIES && !cancelled; attempt++) {
+    $('connectingText').textContent = `Mất kết nối, đang kết nối lại (lần ${attempt}/${RETRIES})...`;
+    await new Promise((r) => setTimeout(r, attempt * 1000));
+    if (cancelled) break;
+    try {
+      const s = await connect(computer, { broker: store.settings.broker });
+      if (cancelled) { s.pc.close(); break; }
+      reconnecting = false;
+      $('connecting').hidden = true;
+      showViewer(s, mode);
+      return;
+    } catch (err) {
+      lastError = err.message || String(err);
+    }
+  }
+  reconnecting = false;
+  $('connecting').hidden = true;
+  if (!cancelled) goHome(`${message} Không kết nối lại được: ${lastError}`);
+}
 
 // ---------- Viewer ----------
 
@@ -118,45 +158,66 @@ const inputCtl = new InputController({
   surface: $('surface'), stage: $('stage'), video, cursor: $('cursor'),
   send: (ev) => { if (session && session.input.readyState === 'open') session.input.send(JSON.stringify(ev)); },
 });
+const features = new Features();
+// Another phone took over the computer: don't fight it with automatic reconnects.
+features.onbye = (message) => goHome(message);
 const keyboard = new KeyboardController({ textarea: $('kbd'), bar: $('keybar'), send: (ev) => inputCtl.send(ev) });
 
-function showViewer(s) {
+function showViewer(s, mode) {
   session = s;
   video.srcObject = s.stream;
   video.play().catch(() => {});
-  const settings = store.settings;
-  inputCtl.speed = settings.speed;
-  setMode(settings.mode);
+  inputCtl.speed = store.settings.speed;
+  setMode(mode);
   inputCtl.resetZoom();
+  features.attach(s);
   keyboard.active = true;
   $('home').hidden = true;
   $('viewer').hidden = false;
   $('tbItems').hidden = true;
+  let unstable = null;
+  const lost = (msg) => { if (session === s) connectionLost(msg); };
   s.pc.onconnectionstatechange = () => {
-    if (['failed', 'closed'].includes(s.pc.connectionState)) disconnect('Mất kết nối với máy tính.');
+    const st = s.pc.connectionState;
+    clearTimeout(unstable);
+    if (['failed', 'closed'].includes(st)) lost('Mất kết nối với máy tính.');
+    // "disconnected" often recovers by itself (a short drop); give it a few seconds.
+    else if (st === 'disconnected') unstable = setTimeout(() => lost('Mất kết nối với máy tính.'), 4000);
   };
-  s.input.onclose = () => disconnect('Máy tính đã ngắt kết nối.');
+  s.input.onclose = () => lost('Máy tính đã ngắt kết nối.');
   stats.last = null;
   stats.timer = setInterval(updateStats, 1000);
   try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (_) { /* not supported */ }
 }
 
-function disconnect(message) {
+// teardown closes the connection but stays on the viewer screen.
+function teardown() {
   if (!session) return;
   const s = session;
   session = null;
   clearInterval(stats.timer);
   keyboard.active = false;
+  features.detach();
   s.input.onclose = null;
   s.pc.onconnectionstatechange = null;
   s.pc.close();
-  video.srcObject = null;
   $('kbd').blur();
   $('keybar').hidden = true;
+}
+
+function goHome(message) {
+  teardown();
+  video.srcObject = null;
   $('viewer').hidden = true;
   $('home').hidden = false;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   $('homeError').textContent = typeof message === 'string' ? message : '';
+}
+
+// disconnect is the user's choice: no automatic reconnect.
+function disconnect(message) {
+  if (!session) return;
+  goHome(message);
 }
 
 function setMode(mode) {
@@ -234,4 +295,4 @@ if (servedByHost && !store.computers.some((c) => c.target === location.host)) {
   openEditor(-1, { name: 'Máy tính này (LAN)', target: location.host });
 }
 // Expose for automated tests.
-window.rdapp = { start, disconnect, get session() { return session; } };
+window.rdapp = { start, disconnect, features, get session() { return session; } };

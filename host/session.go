@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/rtp"
@@ -43,18 +44,50 @@ func errorMsg(sid string, err error) SignalMsg {
 }
 
 // Session is one connected viewer: a WebRTC peer connection fed by one ffmpeg
-// process, plus a data channel that carries mouse and keyboard input.
+// process, plus data channels for mouse and keyboard input ("input"),
+// settings and clipboard ("control") and files sent by the viewer ("file").
 type Session struct {
 	sid    string
+	m      *SessionManager
 	pc     *webrtc.PeerConnection
 	track  *webrtc.TrackLocalStaticRTP
 	ctx    context.Context
 	cancel context.CancelFunc
 	once   sync.Once
+
+	control *webrtc.DataChannel
+	clip    *clipboardSync
+	files   *FileReceiver
+
+	// capMu serializes capture restarts. rw is only used by the forwarding
+	// goroutine of the current capture; a restart waits for the old one to end.
+	capMu   sync.Mutex
+	cap     CaptureConfig  // settings of the running capture
+	prevCfg *CaptureConfig // last settings that worked, to go back to if new ones fail
+	capture *capture
+	rw      rtpRewriter
+}
+
+// capture is one ffmpeg run feeding the session's video track.
+type capture struct {
+	cancel   context.CancelFunc
+	done     chan struct{} // closed once ffmpeg and the forwarder have stopped
+	packets  atomic.Int64
+	stopping atomic.Bool
+}
+
+// stop ends the ffmpeg run on purpose and waits until it is gone.
+func (c *capture) stop() {
+	c.stopping.Store(true)
+	c.cancel()
+	<-c.done
 }
 
 // SessionManager allows one viewer at a time. A new viewer replaces the old one.
 type SessionManager struct {
+	// FilesDir is where files sent from the phone are saved.
+	FilesDir string
+
 	cfg        CaptureConfig
 	encoder    string
 	iceServers []webrtc.ICEServer
@@ -65,7 +98,7 @@ type SessionManager struct {
 }
 
 func NewSessionManager(cfg CaptureConfig, encoder string, iceServers []webrtc.ICEServer, input *InputInjector) *SessionManager {
-	return &SessionManager{cfg: cfg, encoder: encoder, iceServers: iceServers, input: input}
+	return &SessionManager{FilesDir: defaultFilesDir(), cfg: cfg, encoder: encoder, iceServers: iceServers, input: input}
 }
 
 // Handle processes one signaling message and returns the reply.
@@ -89,6 +122,10 @@ func (m *SessionManager) hello(sid string) SignalMsg {
 
 	if m.current != nil {
 		log.Printf("new viewer connecting, closing previous session")
+		// Tell the old viewer why, so it doesn't reconnect and push the new one out.
+		if m.current.sendControl(ControlMsg{T: "bye", Message: "Một thiết bị khác vừa kết nối vào máy tính này."}) {
+			time.Sleep(150 * time.Millisecond)
+		}
 		m.current.Close()
 		m.current = nil
 	}
@@ -98,7 +135,7 @@ func (m *SessionManager) hello(sid string) SignalMsg {
 		return errorMsg(sid, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Session{sid: sid, pc: pc, ctx: ctx, cancel: cancel}
+	s := &Session{sid: sid, m: m, pc: pc, ctx: ctx, cancel: cancel, cap: m.cfg, files: NewFileReceiver(m.FilesDir)}
 	fail := func(err error) SignalMsg {
 		s.Close()
 		return errorMsg(sid, err)
@@ -132,6 +169,14 @@ func (m *SessionManager) hello(sid string) SignalMsg {
 		}
 	})
 	dc.OnClose(func() { m.input.ReleaseAll() })
+	if err := s.setupControl(); err != nil {
+		return fail(err)
+	}
+	if err := s.setupFiles(); err != nil {
+		return fail(err)
+	}
+	// Pointer coordinates follow the monitor this viewer starts on.
+	m.input.SetMonitor(s.cap.Monitor)
 
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		log.Printf("viewer connection: %s", state)
@@ -182,7 +227,11 @@ func (m *SessionManager) answer(sid, sdp string) SignalMsg {
 		s.Close()
 		return errorMsg(sid, fmt.Errorf("bad answer: %w", err))
 	}
-	if err := m.startCapture(s); err != nil {
+	s.capMu.Lock()
+	c, err := m.startCapture(s, s.cap)
+	s.capture = c
+	s.capMu.Unlock()
+	if err != nil {
 		s.Close()
 		return errorMsg(sid, err)
 	}
@@ -191,34 +240,31 @@ func (m *SessionManager) answer(sid, sdp string) SignalMsg {
 
 // startCapture launches ffmpeg, which sends RTP to a local UDP port; every
 // packet received there is forwarded to the viewer's video track.
-func (m *SessionManager) startCapture(s *Session) error {
+// Callers hold s.capMu.
+func (m *SessionManager) startCapture(s *Session, cfg CaptureConfig) (*capture, error) {
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_ = conn.SetReadBuffer(4 << 20)
 	port := conn.LocalAddr().(*net.UDPAddr).Port
 	rtpURL := fmt.Sprintf("rtp://127.0.0.1:%d?pkt_size=1200", port)
 
-	cmd := exec.CommandContext(s.ctx, m.cfg.FFmpeg, buildArgs(m.cfg, m.encoder, rtpURL)...)
+	ctx, cancel := context.WithCancel(s.ctx)
+	cmd := exec.CommandContext(ctx, cfg.FFmpeg, buildArgs(cfg, m.encoder, rtpURL)...)
 	cmd.Stderr = os.Stderr
 	hideWindow(cmd)
 	if err := cmd.Start(); err != nil {
+		cancel()
 		conn.Close()
-		return fmt.Errorf("start ffmpeg: %w", err)
+		return nil, fmt.Errorf("start ffmpeg: %w", err)
 	}
-	log.Printf("capture started (encoder %s, %d fps, %d kbps)", m.encoder, m.cfg.FPS, m.cfg.BitrateKbps)
+	log.Printf("capture started (encoder %s, monitor %d, %d fps, %d kbps)", m.encoder, cfg.Monitor, cfg.FPS, cfg.BitrateKbps)
 
+	c := &capture{cancel: cancel, done: make(chan struct{})}
+	forwarded := make(chan struct{})
 	go func() {
-		err := cmd.Wait()
-		if s.ctx.Err() == nil {
-			log.Printf("ffmpeg stopped unexpectedly: %v", err)
-		}
-		conn.Close()
-		s.Close()
-	}()
-
-	go func() {
+		defer close(forwarded)
 		buf := make([]byte, 1600)
 		var pkt rtp.Packet
 		for {
@@ -229,12 +275,89 @@ func (m *SessionManager) startCapture(s *Session) error {
 			if err := pkt.Unmarshal(buf[:n]); err != nil {
 				continue
 			}
+			s.rw.Rewrite(&pkt)
+			c.packets.Add(1)
 			if err := s.track.WriteRTP(&pkt); err != nil && !errors.Is(err, net.ErrClosed) {
 				return
 			}
 		}
 	}()
+	go func() {
+		err := cmd.Wait()
+		conn.Close()
+		<-forwarded
+		cancel()
+		close(c.done)
+		if !c.stopping.Load() && s.ctx.Err() == nil {
+			log.Printf("ffmpeg stopped unexpectedly: %v", err)
+			go s.captureFailed(c)
+		}
+	}()
+	return c, nil
+}
+
+// Reconfigure restarts capture with new settings on the same video track, so
+// the viewer stays connected. If ffmpeg can't start with them, the previous
+// settings are restored.
+func (s *Session) Reconfigure(cfg CaptureConfig) error {
+	s.capMu.Lock()
+	defer s.capMu.Unlock()
+	if s.ctx.Err() != nil {
+		return errors.New("session closed")
+	}
+	if cfg == s.cap {
+		return nil
+	}
+	old := s.cap
+	if s.capture != nil {
+		s.capture.stop()
+	}
+	s.rw.Restart(uint32(90000 / max(cfg.FPS, 1)))
+	c, err := s.m.startCapture(s, cfg)
+	if err != nil {
+		log.Printf("new capture settings failed: %v", err)
+		s.rw.Restart(uint32(90000 / max(old.FPS, 1)))
+		c, err2 := s.m.startCapture(s, old)
+		s.capture = c
+		if err2 != nil {
+			go s.Close()
+		}
+		return err
+	}
+	s.capture = c
+	s.prevCfg = &old
+	s.cap = cfg
+	if cfg.Monitor != old.Monitor {
+		s.m.input.SetMonitor(cfg.Monitor)
+	}
 	return nil
+}
+
+// captureFailed handles ffmpeg exiting on its own. Settings that never
+// produced a frame (for example a monitor ffmpeg can't capture) are rolled
+// back; otherwise the session ends.
+func (s *Session) captureFailed(c *capture) {
+	s.capMu.Lock()
+	defer s.capMu.Unlock()
+	if s.capture != c || s.ctx.Err() != nil {
+		return // already replaced or closed
+	}
+	if c.packets.Load() == 0 && s.prevCfg != nil {
+		prev := *s.prevCfg
+		s.prevCfg = nil
+		s.rw.Restart(uint32(90000 / max(prev.FPS, 1)))
+		if nc, err := s.m.startCapture(s, prev); err == nil {
+			failed := s.cap
+			s.capture, s.cap = nc, prev
+			if failed.Monitor != prev.Monitor {
+				s.m.input.SetMonitor(prev.Monitor)
+			}
+			s.sendControl(ControlMsg{T: "error", Message: "Máy tính không dùng được cấu hình này, đã quay lại cấu hình cũ."})
+			s.sendInfo()
+			return
+		}
+	}
+	go s.Close()
 }
 
 // Close stops capture and closes the peer connection. Safe to call many times.
@@ -242,5 +365,6 @@ func (s *Session) Close() {
 	s.once.Do(func() {
 		s.cancel()
 		_ = s.pc.Close()
+		s.files.Abort()
 	})
 }

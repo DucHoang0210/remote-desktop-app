@@ -32,6 +32,7 @@ func main() {
 	configPath := flag.String("config", defaultConfigPath(), "settings file")
 	password := flag.String("password", "", "set a new password and save it")
 	broker := flag.String("broker", "", "MQTT relay used to connect over the Internet (wss://...)")
+	filesDir := flag.String("files-dir", defaultFilesDir(), "folder for files sent from the phone")
 	noRemote := flag.Bool("no-remote", false, "only allow connections from the local network")
 	flag.StringVar(&cap.FFmpeg, "ffmpeg", "ffmpeg", "path to ffmpeg")
 	flag.StringVar(&cap.Source, "source", "screen", "capture source: screen or test")
@@ -72,6 +73,7 @@ func main() {
 		log.Fatal(err)
 	}
 	sessions := NewSessionManager(cap, encoder, cfg.ICEServers, NewInputInjector(backend))
+	sessions.FilesDir = *filesDir
 
 	if !*noRemote {
 		if _, err := StartRemoteSignaling(cfg, sessions); err != nil {
@@ -89,6 +91,7 @@ func main() {
 	for _, ip := range lanIPs() {
 		fmt.Printf("     http://%s%s\n", ip, portOf(*addr))
 	}
+	fmt.Printf("   File gửi từ điện thoại lưu tại: %s\n", *filesDir)
 	fmt.Printf("   Cài đặt lưu tại: %s\n\n", *configPath)
 
 	log.Fatal(http.ListenAndServe(*addr, newServer(sessions, cfg.Password)))

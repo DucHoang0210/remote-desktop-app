@@ -72,6 +72,9 @@
       <button id="tbMode">🖱 Trackpad</button>
       <button id="tbZoom">⤢ Bỏ phóng to</button>
       <button id="tbFull">⛶ Toàn màn hình</button>
+      <button id="tbClipboard" hidden>📋 Clipboard</button>
+      <button id="tbPicture" hidden>🎚 Chất lượng, màn hình</button>
+      <button id="tbFile" hidden>📁 Gửi file sang máy tính</button>
       <button id="tbStats">📊 Thống kê</button>
       <button id="tbDisconnect" class="danger">✕ Ngắt kết nối</button>
     </div>
@@ -104,8 +107,37 @@
     <button data-key="F7">F7</button><button data-key="F8">F8</button><button data-key="F9">F9</button>
     <button data-key="F10">F10</button><button data-key="F11">F11</button><button data-key="F12">F12</button>
   </div>
+  <div id="transfers" hidden></div>
+  <input id="filePicker" type="file" multiple hidden>
   <textarea id="kbd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Bàn phím"></textarea>
 </section>
+
+<!-- Clipboard -->
+<dialog id="clipDialog">
+  <form method="dialog">
+    <h2>Clipboard</h2>
+    <label>Chữ vừa copy trên máy tính<textarea id="clipFromPC" rows="2" readonly placeholder="Copy chữ trên máy tính (Ctrl+C), chữ sẽ hiện ở đây."></textarea></label>
+    <button type="button" id="clipCopy" class="wide" disabled>Chép vào điện thoại</button>
+    <label>Gửi chữ sang máy tính<textarea id="clipToPC" rows="2" placeholder="Dán hoặc gõ chữ vào đây"></textarea></label>
+    <div class="row"><span class="grow"></span><button value="cancel" formnovalidate>Đóng</button><button type="button" id="clipSend" class="primary">Gửi sang máy tính</button></div>
+  </form>
+</dialog>
+
+<!-- Picture quality and monitor -->
+<dialog id="pictureDialog">
+  <form method="dialog">
+    <h2>Chất lượng hình</h2>
+    <p id="pictureCurrent" class="hint"></p>
+    <div id="qualityList" class="choices"></div>
+    <div id="monitorSection" hidden>
+      <h2>Màn hình</h2>
+      <div id="monitorList" class="choices"></div>
+    </div>
+    <div class="row"><span class="grow"></span><button value="cancel" formnovalidate>Đóng</button></div>
+  </form>
+</dialog>
+
+<div id="toast" hidden></div>
 
 <script type="module" src="app.js"></script>
 </body>
